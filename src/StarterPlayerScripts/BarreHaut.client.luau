@@ -33,7 +33,9 @@ gui.Parent = joueur:WaitForChild("PlayerGui")
 local barre = Instance.new("Frame")
 barre.Name = "Barre"
 barre.AnchorPoint = Vector2.new(0, 0.5)
-local PLACE = UDim2.new(0, 12, 0.5, 0) -- centré à mi-hauteur
+-- centré à mi-hauteur ; sur téléphone un peu plus haut, loin de la barre d'objets et du joystick
+local TELEPHONE = game:GetService("UserInputService").PreferredInput == Enum.PreferredInput.Touch
+local PLACE = UDim2.new(0, 12, 0.5, TELEPHONE and -30 or 0)
 barre.Position = UDim2.new(0, -160, 0.5, 0) -- part de hors de l'écran, puis glisse (voir en bas)
 barre.Size = UDim2.fromOffset(128, 0)
 barre.AutomaticSize = Enum.AutomaticSize.Y

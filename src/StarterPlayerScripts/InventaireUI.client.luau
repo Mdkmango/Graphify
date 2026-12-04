@@ -69,12 +69,13 @@ gui.Name = "Inventaire"
 gui.ResetOnSpawn = false
 gui.Parent = joueur:WaitForChild("PlayerGui")
 
--- bouton à gauche, sous Sell / Home / Tools, seulement sur téléphone / tablette (pas de clavier pour B ou ²)
+-- bouton seulement sur téléphone / tablette (pas de clavier pour B ou ²) : à droite, juste au-dessus du compteur d'argent (CompteurArgent)
 local supportOuvrir, ouvrir = S.bouton(gui, "Inventory", S.VIOLET, 20, 16)
 supportOuvrir.Name = "Ouvrir"
-supportOuvrir.Position = UDim2.new(0, 12, 0.5, 112)
+supportOuvrir.AnchorPoint = Vector2.new(1, 1)
+supportOuvrir.Position = UDim2.new(1, -14, 1, -(180 + 52 + 10)) -- 52 = hauteur du compteur, 10 = écart
 supportOuvrir.Size = UDim2.fromOffset(128, 58)
-supportOuvrir.Visible = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+supportOuvrir.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 
 local largeur = NB_CASES * CASE + (NB_CASES - 1) * ECART
 
@@ -86,6 +87,12 @@ cadreBarre.Position = UDim2.new(0.5, 0, 1, -10)
 cadreBarre.Size = UDim2.fromOffset(largeur, CASE)
 cadreBarre.BackgroundTransparency = 1
 cadreBarre.Parent = gui
+if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+	-- téléphone : barre un peu plus petite (le glisser-déposer lit les tailles à l'écran, il suit tout seul)
+	local echelleBarre = Instance.new("UIScale")
+	echelleBarre.Scale = 0.8
+	echelleBarre.Parent = cadreBarre
+end
 
 -- la grille (au-dessus de la barre) : fenêtre crème comme les autres
 local panneau = Instance.new("Frame")
@@ -317,7 +324,9 @@ local function remplirBarre(possedes)
 			end
 		end
 	end
-	for _, c in cadreBarre:GetChildren() do c:Destroy() end
+	for _, c in cadreBarre:GetChildren() do
+		if not c:IsA("UIScale") then c:Destroy() end -- garde la réduction téléphone
+	end
 	for i = 1, NB_CASES do creerCase(cadreBarre, barre[i] and parCle[barre[i]], i) end
 end
 
@@ -375,6 +384,10 @@ local function basculerGrille()
 	remplir()
 end
 ouvrir.Activated:Connect(basculerGrille)
+-- grille ouverte : l'inventaire passe devant tous les autres menus (même l'écran d'éclosion, DisplayOrder 10)
+panneau:GetPropertyChangedSignal("Visible"):Connect(function()
+	gui.DisplayOrder = panneau.Visible and 20 or 0
+end)
 for f, b in boutonsFiltres do
 	b.Face.Activated:Connect(function()
 		filtreActif = f

@@ -8,10 +8,8 @@ local EffetsPets = {}
 
 local Economie -- chargé plus tard (évite une boucle de require)
 
--- Force du passif selon la taille du pet : taille 1 = x1, taille max 2.5 = x1.5, petite 0.8 = x0.93
-function EffetsPets.force(taille)
-	return 1 + ((taille or 1) - 1) / 3
-end
+-- Force du passif selon la taille du pet (la formule est dans DonneesPets, partagée avec la fenêtre des pets)
+EffetsPets.force = require(game:GetService("ReplicatedStorage").DonneesPets).force
 
 -- Ce que fait chaque pet, pour une force de 1
 -- croissance / croissanceRare / taille / vente / venteRare : en fraction (0.03 = +3 %)

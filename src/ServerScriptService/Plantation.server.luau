@@ -28,7 +28,10 @@ local Modeles = ReplicatedStorage.Modeles
 
 local RAYON_ARBRE = 2.5          -- place prise au sol par un arbre
 local TAILLE_BONBON = 1.4        -- taille (studs) d'un bonbon accroché à l'arbre
-local SIROP_REDUCTION = 0.5      -- Syrup Can : le temps restant de l'arbre est divisé par 2
+local TAILLE_AFFICHEE_MAX = 10   -- un bonbon plus gros reste affiché à 10x (sa vraie taille est dans son nom et son prix)
+local LARGEUR_MAX = 8            -- au-delà de 8x, un arbre ne s'élargit plus : il grandit en hauteur
+local HAUTEUR_BOUTON = 7         -- bonbon plus haut que ça : ses boutons descendent au sol, juste sous lui
+local SIROP_REDUCTION = 0.05     -- Syrup Can : le temps restant de l'arbre baisse de 5 %
 local PAILLETTES_BONBONS = 9     -- Glitter Fertilizer : pour les 9 prochains bonbons qui mûrissent sur l'arbre...
 local PAILLETTES_MULT = 1.5      -- ... chances de mutation × 1.5
 local ARROSEUR_DUREE = 5 * 60    -- Sugar Sprinkler : actif 5 minutes
@@ -76,6 +79,9 @@ local demanderVol, protegerBonbon -- définis plus bas (section vol)
 local PRODUIT_VOL = 3739206450 -- id du Developer Product "Steal a candy" (99 Robux, créé le 2026-12-03)
 local PRIX_VOL = 99   -- seulement pour l'affichage : le vrai prix est celui du produit sur Roblox
 
+local Skip = require(script.Parent.Skip) -- Skip (Robux) : finir tout de suite la pousse d'un arbre
+local demanderSkip -- défini plus bas (section Skip)
+
 -- petit cadenas au-dessus d'un bonbon protégé
 local function montrerCadenas(partie)
 	local g = Instance.new("BillboardGui")
@@ -101,7 +107,7 @@ local function creerBonbonVisible(arbre, nom, i, info)
 	local copie = modele:Clone()
 	copie.Name = "Bonbon" .. i
 	local _, taille = copie:GetBoundingBox()
-	copie:ScaleTo(copie:GetScale() * TAILLE_BONBON * info.t / math.max(taille.X, taille.Y, taille.Z))
+	copie:ScaleTo(copie:GetScale() * TAILLE_BONBON * math.min(info.t, TAILLE_AFFICHEE_MAX) / math.max(taille.X, taille.Y, taille.Z))
 	local pieces = {}
 	for _, p in copie:GetDescendants() do
 		if p:IsA("BasePart") then
@@ -113,6 +119,20 @@ local function creerBonbonVisible(arbre, nom, i, info)
 	end
 	Apparence.montrerMutations(pieces, info.m)
 
+	-- on déplace le bonbon pour que son centre tombe sur le point d'accroche
+	local centre = copie:GetBoundingBox().Position
+	local cible = arbre.PrimaryPart["Accroche" .. i].WorldPosition -- point prévu dans Blender
+	copie:PivotTo(copie:GetPivot() + (cible - centre))
+	local partie = copie.PrimaryPart or pieces[1]
+	local support = partie
+	local pied = arbre:GetPivot().Position
+	if cible.Y - pied.Y > HAUTEUR_BOUTON then -- trop haut pour le joueur : boutons au sol, sous le bonbon
+		support = Instance.new("Attachment")
+		support.Name = "BoutonsSol"
+		support.Parent = partie -- détruit avec le bonbon
+		support.WorldPosition = Vector3.new(cible.X, pied.Y + 3, cible.Z)
+	end
+
 	-- un bouton par bonbon : le joueur choisit lequel cueillir en le visant
 	local bouton = Instance.new("ProximityPrompt")
 	bouton.Name = "Recolter"
@@ -121,14 +141,14 @@ local function creerBonbonVisible(arbre, nom, i, info)
 	bouton.HoldDuration = 0.2
 	bouton.MaxActivationDistance = 9
 	bouton.RequiresLineOfSight = false
-	bouton.Parent = copie.PrimaryPart or pieces[1]
+	bouton.Parent = support
 	bouton.Triggered:Connect(function(qui)
 		recolterUn(qui, arbre, i)
 	end)
 	-- les autres joueurs : Steal ; le propriétaire : Lock (s'il tient un Candy Lock).
 	-- Le LocalScript BoutonsBonbons n'affiche à chacun que les boutons qui le concernent.
 	if info.verrou then
-		montrerCadenas(bouton.Parent)
+		montrerCadenas(partie)
 	else
 		local voler = Instance.new("ProximityPrompt")
 		voler.Name = "Voler"
@@ -146,10 +166,6 @@ local function creerBonbonVisible(arbre, nom, i, info)
 		proteger.Parent = bouton.Parent
 		proteger.Triggered:Connect(function(qui) protegerBonbon(qui, arbre, i) end)
 	end
-	-- on déplace le bonbon pour que son centre tombe sur le point d'accroche
-	local centre = copie:GetBoundingBox().Position
-	local cible = arbre.PrimaryPart["Accroche" .. i].WorldPosition -- point prévu dans Blender
-	copie:PivotTo(copie:GetPivot() + (cible - centre))
 	copie.Parent = arbre
 end
 
@@ -169,7 +185,7 @@ local function infoBonbon(joueur, entree, i, b)
 			entree.paillettes -= 1
 		end
 		entree.bonbons[cle] = {
-			t = math.round(DonneesBonbons.tirerTaille() * (1 + b.taille) * 100) / 100,
+			t = math.round((entree.taille or 1) * DonneesBonbons.tirerFacteurFruit() * (1 + b.taille) * 100) / 100,
 			m = DonneesBonbons.tirerMutations(bonusMutation),
 		}
 	end
@@ -190,18 +206,38 @@ local function etiquette(parent, nomLabel, position, couleur)
 	return t
 end
 
+-- Étire le tronc de dy studs : tout ce qui est au-dessus (feuillage, bonbons) monte d'autant
+local function etirer(modele, dy)
+	local tronc = modele.PrimaryPart
+	for _, p in modele:GetDescendants() do
+		if p:IsA("BasePart") and p ~= tronc and not (p.Name == "Sol" and p.Parent == modele) then
+			p.CFrame += Vector3.yAxis * dy
+		elseif p:IsA("Attachment") and p.Parent == tronc then
+			p.Position += Vector3.yAxis * dy / 2 -- le tronc monte de dy/2 : ses accroches suivent le feuillage
+		end
+	end
+	tronc.Size += Vector3.yAxis * dy
+	tronc.CFrame += Vector3.yAxis * dy / 2
+end
+
 -- Met à jour la taille de l'arbre, les bonbons visibles, le texte et le bouton
 local function rafraichirArbre(entree)
 	local modele = modelesArbres[entree.id]
 	if not modele then return end
 	local maintenant = os.time()
-	local pousse = DonneesBonbons.rarete(DonneesBonbons.bonbon(entree.nom).rarete).pousse
+	local pousse = DonneesBonbons.dureePousseArbre(entree.nom, entree.taille)
 
 	-- taille : l'arbre grandit jusqu'à être adulte
 	local progression = 1 - math.clamp((entree.adulte - maintenant) / pousse, 0, 1)
-	local echelle = (modele:GetAttribute("EchelleBase") or 1) * (0.35 + 0.65 * progression)
-	if math.abs(modele:GetScale() - echelle) > 0.01 then
+	-- largeur : sa taille (max 8x, ou moins s'il manquait de place) ; le reste de sa taille part en hauteur
+	local largeur = entree.largeur or 1
+	local echelle = (modele:GetAttribute("EchelleBase") or 1) * largeur * (0.35 + 0.65 * progression)
+	if math.abs(modele:GetScale() / echelle - 1) > 0.003 then
+		etirer(modele, -(modele:GetAttribute("Etirement") or 0)) -- on défait l'étirement avant de changer l'échelle
 		modele:ScaleTo(echelle)
+		local dy = ((entree.taille or 1) / largeur - 1) * modele.PrimaryPart.Size.Y
+		etirer(modele, dy)
+		modele:SetAttribute("Etirement", dy)
 	end
 
 	local prets, prochain = 0, math.huge
@@ -220,7 +256,10 @@ local function rafraichirArbre(entree)
 	end
 
 	local paillettes = entree.paillettes or 0
-	modele.Panneau.Titre.Text = entree.nom .. (paillettes > 0 and "  ✨" .. paillettes or "")
+	-- taille actuelle (elle grandit avec l'arbre), comparée à l'arbre de base adulte (= 1x)
+	local tailleActuelle = (entree.taille or 1) * (0.35 + 0.65 * progression)
+	modele.Panneau.Titre.Text = entree.nom .. string.format(" %.2fx", tailleActuelle)
+		.. (paillettes > 0 and "  ✨" .. paillettes or "")
 	local brillance = modele.PrimaryPart:FindFirstChild("Paillettes")
 	if paillettes > 0 and not brillance then
 		brillance = Instance.new("Sparkles")
@@ -229,6 +268,28 @@ local function rafraichirArbre(entree)
 		brillance.Parent = modele.PrimaryPart
 	elseif paillettes == 0 and brillance then
 		brillance:Destroy()
+	end
+
+	-- bouton Skip (Robux) au pied de l'arbre, seulement pendant la pousse
+	local pied = modele.Sol:FindFirstChild("PiedArbre")
+	if maintenant < entree.adulte then
+		if not pied then
+			pied = Instance.new("Attachment")
+			pied.Name = "PiedArbre"
+			pied.Parent = modele.Sol
+			local skip = Instance.new("ProximityPrompt")
+			skip.Name = "Passer"
+			skip.ObjectText = "Finish growing now"
+			skip.HoldDuration = 0.5
+			skip.RequiresLineOfSight = false
+			skip.MaxActivationDistance = 8 + RAYON_ARBRE * (entree.largeur or 1) -- un tronc large éloigne le joueur du centre
+			skip.Parent = pied
+			skip.Triggered:Connect(function(qui) demanderSkip(qui, modele) end)
+		end
+		pied.WorldPosition = modele:GetPivot().Position + Vector3.new(0, 3, 0) -- l'échelle de l'arbre change pendant la pousse
+		pied.Passer.ActionText = "Skip (R$" .. Skip.palier(entree.adulte - maintenant).prix .. ")"
+	elseif pied then
+		pied:Destroy()
 	end
 
 	local etat = modele.Panneau.Etat
@@ -347,20 +408,45 @@ demanderVol = function(voleur, modele, i)
 	MarketplaceService:PromptProductPurchase(voleur, PRODUIT_VOL)
 end
 
+---------------------------------------------------------------- Skip (Robux)
+
+-- La pousse de l'arbre est finie tout de suite (ses premiers bonbons sont mûrs)
+local function finirPousse(entree)
+	local maintenant = os.time()
+	entree.adulte = math.min(entree.adulte, maintenant)
+	for i, t in entree.pret do entree.pret[i] = math.min(t, maintenant) end
+	rafraichirArbre(entree)
+end
+
+demanderSkip = function(joueur, modele)
+	local entree = entreeDe(joueur, modele)
+	if not entree then return end
+	Skip.demander(joueur, entree.adulte - os.time(), function()
+		local e = entreeDe(joueur, modele) -- l'arbre est-il encore là, et encore en train de pousser ?
+		if not e or e.adulte <= os.time() then return false end
+		finirPousse(e)
+		messageJoueur:FireClient(joueur, "Skipped! Your <b>" .. e.nom .. "</b> is fully grown.")
+		return true
+	end)
+end
+
 -- Roblox appelle ceci quand un achat Robux est payé (et le rappelle tant qu'on ne répond pas "Granted").
 -- Attention : un seul ProcessReceipt par jeu ; les futurs produits devront passer par ici.
 MarketplaceService.ProcessReceipt = function(recu)
-	if recu.ProductId ~= PRODUIT_VOL then return Enum.ProductPurchaseDecision.NotProcessedYet end
+	local palier = Skip.produit(recu.ProductId)
+	if recu.ProductId ~= PRODUIT_VOL and not palier then return Enum.ProductPurchaseDecision.NotProcessedYet end
 	local voleur = Players:GetPlayerByUserId(recu.PlayerId)
 	-- l'achat peut arriver avant que ses données soient chargées : on attend (sauf s'il part)
 	while voleur and voleur.Parent and not Economie.donnees(voleur) do task.wait(0.5) end
 	local d = voleur and voleur.Parent and Economie.donnees(voleur)
 	if not d then return Enum.ProductPurchaseDecision.NotProcessedYet end -- Roblox réessaiera à son retour
-	-- shortcut: tous les n° d'achat sont gardés dans la sauvegarde ; à nettoyer s'il y en a des milliers
+	-- shortcut: tous les n° d'achat (vols et Skips) sont gardés dans la sauvegarde ; à nettoyer s'il y en a des milliers
 	d.recusVol = d.recusVol or {}
 	if not d.recusVol[recu.PurchaseId] then -- jamais 2 fois le même achat
 		d.recusVol[recu.PurchaseId] = true
-		if not volerMaintenant(voleur, enAttenteVol[voleur]) then
+		if palier then
+			Skip.paye(voleur, d, palier)
+		elseif not volerMaintenant(voleur, enAttenteVol[voleur]) then
 			-- le bonbon a disparu pendant le paiement : ses Robux ne sont pas perdus
 			d.volsGratuits = (d.volsGratuits or 0) + 1
 			messageJoueur:FireClient(voleur, "That candy was already gone, so you got a <b>free steal</b>! Use it on any candy.")
@@ -372,7 +458,9 @@ MarketplaceService.ProcessReceipt = function(recu)
 	return Enum.ProductPurchaseDecision.NotProcessedYet
 end
 
-Players.PlayerRemoving:Connect(function(j) enAttenteVol[j] = nil end)
+Players.PlayerRemoving:Connect(function(j)
+	enAttenteVol[j] = nil
+end)
 
 -- Candy Lock : le propriétaire protège un bonbon mûr jusqu'à sa récolte
 protegerBonbon = function(joueur, modele, i)
@@ -391,7 +479,7 @@ local function creerArbre(joueur, champ, entree)
 	modele.Name = entree.nom
 	modele:SetAttribute("Id", entree.id)
 	modele:SetAttribute("Proprietaire", joueur.UserId)
-	modele:SetAttribute("Rayon", RAYON_ARBRE)
+	modele:SetAttribute("Rayon", RAYON_ARBRE * (entree.largeur or 1))
 	modele:PivotTo(CFrame.new(champ.Sol.Position + Vector3.new(entree.x, champ.Sol.Size.Y / 2, entree.z))
 		* CFrame.Angles(0, entree.angle, 0))
 
@@ -434,7 +522,16 @@ planter.OnServerEvent:Connect(function(joueur, nom, position)
 	end
 	if not Economie.retirerUn(joueur, "packs", nom) then return end -- il n'a pas ce sachet
 
-	local pousse = DonneesBonbons.rarete(infos.rarete).pousse
+	-- taille tirée ici (après les vérifications : pas de nouveau tirage en réessayant)
+	local taille = DonneesBonbons.tirerTailleArbre()
+	-- largeur : jusqu'à 8x, moins s'il n'y a pas la place (bord du champ, voisins) ; il gagne alors en hauteur
+	local bord = champ.Sol.Size.X / 2 - math.max(math.abs(relatif.X), math.abs(relatif.Z))
+	local largeur = math.min(taille, LARGEUR_MAX)
+	while largeur > 1 and (RAYON_ARBRE * largeur > bord or OutilsChamp.tropProche(champ, relatif, RAYON_ARBRE * largeur)) do
+		largeur = math.max(1, largeur - 0.25)
+	end
+
+	local pousse = DonneesBonbons.dureePousseArbre(nom, taille)
 	local adulte = os.time() + pousse
 	local pret = {}
 	for i = 1, DonneesBonbons.BONBONS_PAR_ARBRE do pret[i] = adulte end
@@ -446,6 +543,8 @@ planter.OnServerEvent:Connect(function(joueur, nom, position)
 		angle = math.random() * math.pi * 2,
 		adulte = adulte,
 		pret = pret,
+		taille = taille,
+		largeur = largeur,
 	}
 	table.insert(d.arbres, entree)
 	creerArbre(joueur, champ, entree)
@@ -517,7 +616,7 @@ utiliserOutil.OnServerEvent:Connect(function(joueur, nom, cible)
 		entree.adulte = reduire(entree.adulte)
 		for i, t in entree.pret do entree.pret[i] = reduire(t) end
 		rafraichirArbre(entree)
-		messageJoueur:FireClient(joueur, "Syrup! This tree's waiting time was <b>cut in half</b>.")
+		messageJoueur:FireClient(joueur, "Syrup! This tree's remaining growth time was cut by <b>5%</b>.")
 
 	elseif nom == "Sugar Sprinkler" then
 		if typeof(cible) ~= "Vector3" then return end

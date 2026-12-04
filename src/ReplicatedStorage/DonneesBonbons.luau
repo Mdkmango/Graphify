@@ -6,15 +6,16 @@
 local Donnees = {}
 
 -- Raretés, de la plus commune à la plus rare
--- pousse = secondes pour qu'un bonbon soit prêt à cueillir (et pour repousser après la cueillette)
+-- pousse = secondes pour qu'un bonbon repousse après la cueillette
+-- arbre = secondes pour qu'un arbre 1x devienne adulte (plus long pour les raretés hautes ; × racine de sa taille)
 Donnees.Raretes = {
-	{ nom = "Common",    couleur = Color3.fromRGB(200, 200, 205), pousse = 30 },
-	{ nom = "Uncommon",  couleur = Color3.fromRGB(110, 210, 110), pousse = 60 },
-	{ nom = "Rare",      couleur = Color3.fromRGB(80, 150, 255), pousse = 180 },
-	{ nom = "Epic",      couleur = Color3.fromRGB(170, 90, 255), pousse = 480 },
-	{ nom = "Legendary", couleur = Color3.fromRGB(255, 195, 40), pousse = 1200 },
-	{ nom = "Mythic",    couleur = Color3.fromRGB(190, 20, 45), pousse = 2700 },
-	{ nom = "Radiant",   couleur = Color3.fromRGB(255, 255, 255), pousse = 3600 }, -- affiché en arc-en-ciel
+	{ nom = "Common",    couleur = Color3.fromRGB(200, 200, 205), pousse = 30,   arbre = 2 * 60 },
+	{ nom = "Uncommon",  couleur = Color3.fromRGB(110, 210, 110), pousse = 60,   arbre = 5 * 60 },
+	{ nom = "Rare",      couleur = Color3.fromRGB(80, 150, 255),  pousse = 180,  arbre = 15 * 60 },
+	{ nom = "Epic",      couleur = Color3.fromRGB(170, 90, 255),  pousse = 480,  arbre = 45 * 60 },
+	{ nom = "Legendary", couleur = Color3.fromRGB(255, 195, 40),  pousse = 1200, arbre = 2 * 3600 },
+	{ nom = "Mythic",    couleur = Color3.fromRGB(190, 20, 45),   pousse = 2700, arbre = 6 * 3600 },
+	{ nom = "Radiant",   couleur = Color3.fromRGB(255, 255, 255), pousse = 3600, arbre = 12 * 3600 }, -- affiché en arc-en-ciel
 }
 
 -- Bonbons : nom affiché (en anglais), rareté, prix du sachet,
@@ -44,9 +45,40 @@ Donnees.BONBONS_PAR_ARBRE = 3 -- un arbre adulte porte jusqu'à 3 bonbons
 Donnees.ARBRES_MAX = 30       -- par champ
 Donnees.REVENTE = 0.10        -- un bonbon se vend 10 % du prix de son sachet (× sa taille)
 
--- Taille d'un bonbon cueilli : souvent proche de 1, parfois jusqu'à 1.5 (vaut plus cher)
-function Donnees.tirerTaille()
-	return 0.9 + math.random() ^ 3 * 0.6
+-- Taille d'un arbre planté (décidée avec l'utilisateur) : de 1x à 100x, 100x = 1 chance sur 100 000.
+-- P(taille >= x) = x^-2.5 : ≥2x 17.7 %, ≥5x 1.8 %, ≥10x 0.32 %. u = tirage dans ]0, 1] (pour les tests)
+function Donnees.tirerTailleArbre(u)
+	u = u or 1 - math.random()
+	return math.min(100, math.round(u ^ -0.4 * 100) / 100)
+end
+
+-- Temps pour qu'un arbre devienne adulte : selon sa rareté (arbre), et plus il est grand, plus il est long
+-- (× racine de sa taille : 4x = 2 fois plus long, 100x = 10 fois plus long). Les bonbons repoussent ensuite au rythme "pousse".
+function Donnees.dureePousseArbre(nom, taille)
+	return math.round(Donnees.rarete(Donnees.bonbon(nom).rarete).arbre * math.sqrt(taille or 1))
+end
+
+-- Taille d'un bonbon par rapport à son arbre (paliers décidés avec l'utilisateur, total 100 %)
+-- bonbon = taille de l'arbre × palier (× bonus des pets) ; son prix suit sa taille
+Donnees.PaliersFruit = {
+	{ mult = 1, chance = 75 }, { mult = 1.5, chance = 15 }, { mult = 2, chance = 6 }, { mult = 3, chance = 2.5 },
+	{ mult = 5, chance = 1 }, { mult = 10, chance = 0.4 }, { mult = 15, chance = 0.1 },
+}
+function Donnees.tirerFacteurFruit()
+	local r = math.random() * 100
+	for _, p in Donnees.PaliersFruit do
+		r -= p.chance
+		if r < 0 then return p.mult end
+	end
+	return 1
+end
+
+-- auto-vérification des tirages de taille
+assert(Donnees.tirerTailleArbre(1) == 1 and Donnees.tirerTailleArbre(1e-5) == 100 and Donnees.tirerTailleArbre(1e-9) == 100, "tirerTailleArbre: bounds")
+do
+	local total = 0
+	for _, p in Donnees.PaliersFruit do total += p.chance end
+	assert(math.abs(total - 100) < 1e-9, "PaliersFruit: chances must add up to 100")
 end
 
 -- Mutations (décidées avec l'utilisateur) : chacune est tirée séparément pour chaque bonbon qui mûrit,

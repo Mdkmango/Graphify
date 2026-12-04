@@ -9,7 +9,7 @@ return {
 		nom = "Syrup Can",
 		prix = 25e6,
 		chance = 100,
-		description = "Water a tree to make it grow faster.",
+		description = "Water a tree: cuts its remaining growth time by 5%.",
 		couleur = Color3.fromRGB(255, 170, 90),
 	},
 	{

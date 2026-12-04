@@ -1,5 +1,5 @@
 -- BoutonsBonbons (côté joueur) : sur chaque bonbon mûr, montre seulement les boutons qui te concernent.
--- Ton arbre : Harvest, ou Lock si tu tiens un Candy Lock. L'arbre d'un autre : Steal.
+-- Ton arbre : Harvest, ou Lock si tu tiens un Candy Lock ; Skip pendant la pousse. L'arbre d'un autre : Steal.
 -- Le serveur revérifie tout : ce script ne fait que cacher des boutons.
 
 local Players = game:GetService("Players")
@@ -12,13 +12,15 @@ local function tientCadenas()
 end
 
 local function regler(bouton)
-	if bouton.Name ~= "Recolter" and bouton.Name ~= "Voler" and bouton.Name ~= "Proteger" then return end
+	if bouton.Name ~= "Recolter" and bouton.Name ~= "Voler" and bouton.Name ~= "Proteger" and bouton.Name ~= "Passer" then return end
 	local arbre = bouton.Parent
 	while arbre and arbre:GetAttribute("Proprietaire") == nil do arbre = arbre.Parent end
 	if not arbre then return end
 	local aMoi = arbre:GetAttribute("Proprietaire") == joueur.UserId
 	if bouton.Name == "Recolter" then
 		bouton.Enabled = aMoi and not tientCadenas()
+	elseif bouton.Name == "Passer" then -- Skip : seulement sur ton arbre
+		bouton.Enabled = aMoi
 	elseif bouton.Name == "Voler" then
 		bouton.Enabled = not aMoi
 	else

@@ -28,18 +28,23 @@ Donnees.Pets = {
 -- chances : % par pet (total 100) | chance : % d'être en boutique à chaque nouveau stock (voir Stock)
 Donnees.Oeufs = {
 	{
-		nom = "Common Egg", prix = 1e6, chance = 100, duree = 2 * 60, couleur = Color3.fromRGB(255, 225, 150),
+		nom = "Common Egg", prix = 1e6, chance = 100, duree = 6 * 60, couleur = Color3.fromRGB(255, 225, 150),
 		chances = { ["Gummy Bear Cub"] = 35, ["Jelly Slime"] = 30, ["Licorice Snail"] = 20, ["Marshmallow Bunny"] = 11, ["Sour Frog"] = 3.5, ["Caramel Fox"] = 0.5 },
 	},
 	{
-		nom = "Rare Egg", prix = 250e6, chance = 30, duree = 10 * 60, couleur = Color3.fromRGB(110, 170, 255),
+		nom = "Rare Egg", prix = 250e6, chance = 30, duree = 30 * 60, couleur = Color3.fromRGB(110, 170, 255),
 		chances = { ["Marshmallow Bunny"] = 28, ["Sour Frog"] = 24, ["Candy Raccoon"] = 20, ["Caramel Fox"] = 15, ["Chocolate Turtle"] = 9, ["Cotton Candy Sheep"] = 3.5, ["Bubblegum Octopus"] = 0.5 },
 	},
 	{
-		nom = "Legendary Egg", prix = 25e9, chance = 5, duree = 30 * 60, couleur = Color3.fromRGB(255, 195, 40),
+		nom = "Legendary Egg", prix = 25e9, chance = 5, duree = 90 * 60, couleur = Color3.fromRGB(255, 195, 40),
 		chances = { ["Cotton Candy Sheep"] = 38, ["Bubblegum Octopus"] = 30, ["Lollipop Owl"] = 20, ["Golden Hamster"] = 9.5, ["Sugar Dragon"] = 2.3, ["Aurora Unicorn"] = 0.2 },
 	},
 }
+
+-- Force du passif selon la taille du pet : taille 1 = x1, taille max 2.5 = x1.5, petite 0.8 = x0.93
+function Donnees.force(taille)
+	return 1 + ((taille or 1) - 1) / 3
+end
 
 local parNom = {}
 for _, p in Donnees.Pets do parNom[p.nom] = p end

@@ -11,6 +11,7 @@ local HttpService = game:GetService("HttpService")
 
 local Economie = require(script.Parent.Economie)
 local OutilsChamp = require(script.Parent.OutilsChamp)
+local Skip = require(script.Parent.Skip)
 local DonneesPets = require(ReplicatedStorage.DonneesPets)
 local messageJoueur = ReplicatedStorage:WaitForChild("MessageJoueur")
 local modelesOeufs = ReplicatedStorage.Modeles.Oeufs
@@ -124,6 +125,7 @@ local function creerOeufPose(joueur, champ, entree)
 	temps.Parent = panneau
 
 	local bouton = Instance.new("ProximityPrompt")
+	bouton.Name = "Eclore"
 	bouton.ActionText = "Hatch"
 	bouton.ObjectText = entree.nom
 	bouton.HoldDuration = 0.5
@@ -134,6 +136,32 @@ local function creerOeufPose(joueur, champ, entree)
 	bouton.Triggered:Connect(function(qui)
 		eclore(qui, modele)
 	end)
+
+	-- Skip (Robux) : l'œuf est prêt tout de suite. Retiré quand il est prêt (boucle du bas).
+	if os.time() < entree.fin then
+		local skip = Instance.new("ProximityPrompt")
+		skip.Name = "Passer"
+		skip.ObjectText = "Hatch now"
+		skip.HoldDuration = 0.5
+		skip.MaxActivationDistance = 10
+		skip.RequiresLineOfSight = false
+		skip.Parent = modele.PrimaryPart
+		skip.Triggered:Connect(function(qui)
+			if qui.UserId ~= modele:GetAttribute("Proprietaire") then return end
+			Skip.demander(qui, modele:GetAttribute("Fin") - os.time(), function()
+				local d = Economie.donnees(qui)
+				for _, e in d and d.oeufsPoses or {} do
+					if e.id == modele:GetAttribute("Id") and e.fin > os.time() then -- encore posé et pas prêt
+						e.fin = os.time()
+						modele:SetAttribute("Fin", e.fin)
+						messageJoueur:FireClient(qui, "Skipped! Your <b>" .. e.nom .. "</b> is ready to hatch.")
+						return true
+					end
+				end
+				return false
+			end)
+		end)
+	end
 
 	modele.Parent = dossierOeufs(champ)
 end
@@ -220,13 +248,16 @@ while true do
 		for _, modele in dossier and dossier:GetChildren() or {} do
 			local reste = modele:GetAttribute("Fin") - maintenant
 			local temps = modele.Minuteur.Temps
-			local bouton = modele.PrimaryPart:FindFirstChildOfClass("ProximityPrompt")
+			local bouton = modele.PrimaryPart.Eclore
+			local skip = modele.PrimaryPart:FindFirstChild("Passer")
 			if reste > 0 then
 				temps.Text = texteTemps(reste)
+				if skip then skip.ActionText = "Skip (R$" .. Skip.palier(reste).prix .. ")" end
 			elseif temps.Text ~= "Ready!" then
 				temps.Text = "Ready!"
 				temps.TextColor3 = Color3.fromRGB(130, 255, 150)
 				bouton.Enabled = true
+				if skip then skip:Destroy() end
 			end
 		end
 	end

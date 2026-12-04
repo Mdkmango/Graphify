@@ -148,8 +148,8 @@ end
 
 local function rafraichirBonbons(joueur)
 	synchroniserUniques(joueur, "bonbons", donnees[joueur].bonbons, function(b)
-		-- en main : même taille que sur l'arbre (1.4 studs × sa taille), avec ses mutations
-		return Apparence.nomComplet(b.nom, b.m) .. string.format(" %.2fx", b.t), 1.4 * b.t, b.m,
+		-- en main : même taille que sur l'arbre (1.4 studs × sa taille, affichée au plus à 10x), avec ses mutations
+		return Apparence.nomComplet(b.nom, b.m) .. string.format(" %.2fx", b.t), 1.4 * math.min(b.t, 10), b.m,
 			{ Taille = b.t, Mutations = table.concat(b.m, ", "), Valeur = b.valeur }
 	end)
 end

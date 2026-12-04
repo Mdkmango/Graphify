@@ -16,6 +16,14 @@ local modele = workspace:WaitForChild("TapisRoulant")
 local tapis = modele:WaitForChild("Tapis")
 local dossierSachets = modele:WaitForChild("Sachets")
 
+-- Sortie de l'usine, calculée ici car le serveur voit toute la carte (les joueurs la chargent petit à petit) :
+-- AnimationSachets n'affiche la carte d'un sachet qu'une fois cette sortie passée.
+local usine = workspace:FindFirstChild("Usine")
+if usine then
+	local centre, taille = usine:GetBoundingBox()
+	modele:SetAttribute("SortieUsine", centre.Position.X + taille.X / 2)
+end
+
 local VITESSE = 8        -- studs par seconde
 local INTERVALLE = 2.5   -- secondes entre deux sachets
 local TAILLE_SACHET = 0.7 -- taille des sachets sur le tapis (1 = taille du modèle)
@@ -39,13 +47,15 @@ local function rendreAchetable(sachet, bonbon)
 	local bouton = Instance.new("ProximityPrompt")
 	bouton.ActionText = "Buy (" .. formater(bonbon.prix) .. " Cash)"
 	bouton.ObjectText = bonbon.nom .. " Pack"
-	bouton.HoldDuration = 0
+	bouton.HoldDuration = 0.4 -- un court appui, pour ne pas acheter par erreur
 	bouton.MaxActivationDistance = DISTANCE_ACHAT
 	bouton.RequiresLineOfSight = false
 	bouton.Parent = sachet.PrimaryPart
 
 	bouton.Triggered:Connect(function(joueur)
-		if sachet:GetAttribute("Vendu") or not sachet.Parent then return end
+		-- 1 achat par joueur : le sachet reste sur le tapis pour les autres (il disparaît chez l'acheteur, voir AnimationSachets)
+		local cle = "Achete_" .. joueur.UserId
+		if sachet:GetAttribute(cle) or not sachet.Parent then return end
 		-- le joueur doit vraiment être à côté (marge car le pack avance)
 		local perso = joueur.Character
 		local racine = perso and perso:FindFirstChild("HumanoidRootPart")
@@ -55,9 +65,8 @@ local function rendreAchetable(sachet, bonbon)
 		-- pets : Candy Raccoon (-10 %, parfois un pack gratuit), Aurora Unicorn (le pack peut monter d'une rareté)
 		local b = EffetsPets.bonus(joueur)
 		local prix = math.floor(bonbon.prix * (1 - b.reductionTapis))
+		sachet:SetAttribute(cle, true) -- marqué avant de payer : impossible de l'acheter deux fois en cliquant très vite
 		if Economie.payer(joueur, prix) then
-			sachet:SetAttribute("Vendu", true) -- personne d'autre ne peut l'acheter
-			sachet:Destroy()
 			local recu = bonbon
 			if math.random() < b.amelioration then
 				-- un bonbon au hasard de la rareté juste au-dessus (s'il y en a une)
@@ -82,6 +91,7 @@ local function rendreAchetable(sachet, bonbon)
 			end
 			messageJoueur:FireClient(joueur, message)
 		else
+			sachet:SetAttribute(cle, nil)
 			messageJoueur:FireClient(joueur, '<font color="#ff7070">Not enough Cash!</font>')
 		end
 	end)
@@ -123,6 +133,29 @@ local function souderSachet(sachet)
 	corps.CanCollide = false
 end
 
+-- Ancre invisible : c'est elle que le serveur fait avancer (et qui porte le bouton "Buy").
+-- Le sachet visible y est accroché par la soudure "Flottement", que chaque joueur anime
+-- chez lui (lévitation + rotation, voir AnimationSachets) : rien de plus à envoyer sur le réseau.
+local function ajouterAncre(sachet)
+	local corps = sachet.PrimaryPart
+	local ancre = Instance.new("Part")
+	ancre.Name = "Ancre"
+	ancre.Size = Vector3.one
+	ancre.Transparency = 1
+	ancre.Anchored = true
+	ancre.CanCollide = false
+	ancre.CanTouch = false
+	ancre.CFrame = corps.CFrame
+	ancre.Parent = sachet
+	corps.Anchored = false
+	local soudure = Instance.new("Weld")
+	soudure.Name = "Flottement"
+	soudure.Part0 = ancre
+	soudure.Part1 = corps
+	soudure.Parent = ancre
+	sachet.PrimaryPart = ancre
+end
+
 -- Départ dans l'usine, arrivée au bout du tapis, sachet posé sur la bande
 local demiLongueur = tapis.Size.X / 2
 local dessusTapis = tapis.Position.Y + tapis.Size.Y / 2
@@ -138,6 +171,7 @@ while true do
 	local sachet = modelesSachets[bonbon.nom]:Clone()
 	sachet:ScaleTo(sachet:GetScale() * TAILLE_SACHET)
 	souderSachet(sachet)
+	ajouterAncre(sachet)
 	rendreAchetable(sachet, bonbon)
 	-- hauteur du corps au-dessus du bas du sachet, pour le poser pile sur la bande
 	local boite, taille = sachet:GetBoundingBox()
